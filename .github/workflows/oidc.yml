@@ -1,4 +1,4 @@
-name: mergify-oidc-probe
+﻿name: mergify-oidc-probe
 on:
   push:
   workflow_dispatch:
@@ -13,21 +13,19 @@ jobs:
     steps:
       - name: Probe Mergify OIDC exchange
         run: |
-          echo "== ACTIONS_ID_TOKEN_REQUEST_URL set: ${ACTIONS_ID_TOKEN_REQUEST_URL:+yes}"
           AUD="https://api.mergify.com"
-          echo "== requesting GitHub ID token with audience=$AUD"
           RESP=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUD")
           TOK=$(echo "$RESP" | jq -r .value)
           echo "token length: ${#TOK}"
-          echo "== claims (decoded):"
-          echo "$TOK" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | head -c 1500; echo
-          echo "== exchange -> https://api.mergify.com/v1/ci/oidc/exchange"
-          curl -sS -o out.txt -w "HTTP %{http_code}\n" -X POST "https://api.mergify.com/v1/ci/oidc/exchange" \
+          BODY=$(jq -nc --arg t "$TOK" '{id_token:$t}')
+          echo "body length: ${#BODY}"
+          echo "== exchange WITH Mergify-Version header"
+          curl -sS -i -X POST "https://api.mergify.com/v1/ci/oidc/exchange" \
             -H 'Content-Type: application/json' \
-            -d "$(jq -nc --arg t "$TOK" '{id_token:$t}')"
-          head -c 1200 out.txt; echo
-          echo "== exchange (older path https://api.mergify.com/ci/oidc/exchange)"
-          curl -sS -o out2.txt -w "HTTP %{http_code}\n" -X POST "https://api.mergify.com/ci/oidc/exchange" \
+            -H 'Mergify-Version: 2026-11-16' \
+            -H 'User-Agent: mergify-oidc-probe' \
+            --data-binary "$BODY" | head -c 3000; echo
+          echo "== exchange WITHOUT Mergify-Version header"
+          curl -sS -i -X POST "https://api.mergify.com/v1/ci/oidc/exchange" \
             -H 'Content-Type: application/json' \
-            -d "$(jq -nc --arg t "$TOK" '{id_token:$t}')"
-          head -c 600 out2.txt; echo
+            --data-binary "$BODY" | head -c 1500; echo
